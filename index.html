@@ -4,8 +4,16 @@
 <title>bloom.py — для тебя</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-<style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}canvas{display:block;width:100%;height:100%;object-fit:contain}</style>
-</head><body><canvas id="c" width="1080" height="1920"></canvas>
+<style>
+html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%;object-fit:contain}
+#snd{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:10;background:rgba(20,21,28,.78);color:#d4d7de;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:8px 15px;font:500 12px/1 'JetBrains Mono',monospace;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);cursor:pointer;opacity:.9;transition:opacity .25s}
+#snd.on{left:auto;right:14px;transform:none;padding:8px 11px;opacity:.45}
+</style>
+</head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<audio id="bgm" src="music.mp3" playsinline preload="auto"></audio>
+<button id="snd" type="button" aria-label="Звук">♪ включить звук</button>
 <script>
 const tg=window.Telegram&&window.Telegram.WebApp;
 if(tg){
@@ -19,6 +27,55 @@ if(tg){
  if(tg.setBackgroundColor)tg.setBackgroundColor('#000000');
  if(tg.setBottomBarColor)tg.setBottomBarColor('#000000');
 }
+
+const bgm=document.getElementById('bgm'),snd=document.getElementById('snd');
+let audioStarted=false,userPaused=false,start,lastCycle=0,curT=0;
+
+function syncBtn(){
+ if(!audioStarted){snd.textContent='♪ включить звук';snd.classList.remove('on');return}
+ snd.classList.add('on');
+ snd.textContent=userPaused?'🔇':'🔊';
+}
+function restartAudio(){
+ if(!audioStarted||userPaused)return;
+ try{bgm.currentTime=0}catch(e){}
+ bgm.volume=0.85;
+ bgm.play().catch(()=>{});
+}
+function startAudio(resetAnim){
+ try{bgm.currentTime=0}catch(e){}
+ bgm.volume=0.85;
+ const ok=()=>{
+  audioStarted=true;userPaused=false;
+  if(resetAnim){start=undefined;lastCycle=0}
+  syncBtn();
+ };
+ const p=bgm.play();
+ if(p&&p.then)p.then(ok).catch(()=>{audioStarted=false;syncBtn()});
+ else ok();
+}
+snd.onclick=e=>{
+ e.stopPropagation();
+ if(!audioStarted){startAudio(true);return}
+ if(userPaused){
+  userPaused=false;
+  const dur=bgm.duration;
+  const canPlay=!isFinite(dur)||curT<dur;
+  if(canPlay){
+   try{bgm.currentTime=curT}catch(err){}
+   bgm.volume=0.85;
+   bgm.play().catch(()=>{});
+  }
+  syncBtn();
+ }else{
+  userPaused=true;
+  bgm.pause();
+  syncBtn();
+ }
+};
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&audioStarted&&!userPaused){userPaused=true;bgm.pause();syncBtn()}
+});
 
 const CODE=`import math
 
@@ -198,16 +255,32 @@ function code(t){
  g.restore();
 }
 
-/* цикл 15 секунд */
+/* цикл 15 секунд, синхронизированный с музыкой */
 const fixed=new URLSearchParams(location.search).get('t');
-let start;
 function frame(now){
- start??=now;
- const t=fixed!==null?+fixed:((now-start)/1000)%15;
+ if(start===undefined){start=now;lastCycle=0}
+ const elapsed=(now-start)/1000;
+ const cycle=Math.floor(elapsed/15);
+ const t=fixed!==null?+fixed:elapsed%15;
+ curT=t;
+ if(fixed===null&&cycle!==lastCycle){
+  lastCycle=cycle;
+  restartAudio();
+ }
+ if(audioStarted&&!userPaused&&!bgm.paused){
+  bgm.volume=t>14.5?0.85*cl((15-t)/0.5):0.85;
+ }
  g.fillStyle='#000';g.fillRect(0,0,1080,1920);
  drawFlower(t);code(t);
  requestAnimationFrame(frame);
 }
-cv.onclick=()=>start=undefined;
-Promise.race([Promise.all([document.fonts.load('700 19px "JetBrains Mono"','для'),document.fonts.load('400 27px "JetBrains Mono"','abc')]),new Promise(r=>setTimeout(r,1500))]).finally(()=>requestAnimationFrame(frame));
+cv.onclick=()=>{
+ if(!audioStarted){startAudio(true);return}
+ start=undefined;lastCycle=0;
+ restartAudio();
+};
+Promise.race([Promise.all([document.fonts.load('700 19px "JetBrains Mono"','для'),document.fonts.load('400 27px "JetBrains Mono"','abc')]),new Promise(r=>setTimeout(r,1500))]).finally(()=>{
+ startAudio(false);
+ requestAnimationFrame(frame);
+});
 </script></body></html>
